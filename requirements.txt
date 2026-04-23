@@ -1,0 +1,18 @@
+# Endee RAG – Python dependencies
+
+# Web framework
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+python-multipart==0.0.9
+
+# HTTP client
+requests==2.32.3
+
+# Embeddings (runs locally, no API key required)
+sentence-transformers==3.0.1
+
+# Data validation
+pydantic==2.7.1
+
+# Optional: OpenAI for generation (set OPENAI_API_KEY env var)
+openai==1.30.1

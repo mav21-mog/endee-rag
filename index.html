@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Endee RAG — Document Q&A</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg:       #0d0f14;
+    --surface:  #13161e;
+    --card:     #191d28;
+    --border:   #252b3b;
+    --accent:   #4f8ef7;
+    --accent2:  #7c5cfc;
+    --green:    #34d399;
+    --amber:    #fbbf24;
+    --text:     #e8eaf0;
+    --muted:    #6b7591;
+    --serif:    'DM Serif Display', Georgia, serif;
+    --sans:     'DM Sans', sans-serif;
+    --mono:     'DM Mono', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Background grid ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      linear-gradient(rgba(79,142,247,.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,142,247,.04) 1px, transparent 1px);
+    background-size: 48px 48px;
+    pointer-events: none;
+  }
+
+  /* ── Glow blobs ── */
+  .blob {
+    position: fixed; border-radius: 50%; filter: blur(120px);
+    pointer-events: none; z-index: 0; opacity: .35;
+  }
+  .blob-1 { width: 520px; height: 520px; background: #4f8ef720; top: -120px; left: -100px; }
+  .blob-2 { width: 400px; height: 400px; background: #7c5cfc18; bottom: -80px; right: -80px; }
+
+  /* ── Layout ── */
+  header {
+    position: relative; z-index: 10;
+    border-bottom: 1px solid var(--border);
+    padding: 20px 40px;
+    display: flex; align-items: center; justify-content: space-between;
+    background: rgba(13,15,20,.85);
+    backdrop-filter: blur(12px);
+  }
+
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .logo-icon {
+    width: 36px; height: 36px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px; font-weight: 700; color: #fff;
+    font-family: var(--mono);
+  }
+  .logo-text { font-family: var(--serif); font-size: 1.3rem; letter-spacing: -.02em; }
+  .logo-tag  { font-size: .72rem; color: var(--muted); margin-left: 4px; }
+
+  .header-badge {
+    font-size: .72rem; font-family: var(--mono);
+    background: rgba(52,211,153,.12); color: var(--green);
+    border: 1px solid rgba(52,211,153,.3);
+    padding: 4px 10px; border-radius: 20px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green);
+         animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+  main {
+    position: relative; z-index: 5;
+    flex: 1; max-width: 1100px; width: 100%;
+    margin: 0 auto; padding: 40px 24px 80px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+
+  /* ── Panel ── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+  }
+  .panel-title {
+    font-size: .7rem; font-family: var(--mono);
+    color: var(--muted); letter-spacing: .12em;
+    text-transform: uppercase; margin-bottom: 16px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .panel-title::after {
+    content: ''; flex: 1; height: 1px; background: var(--border);
+  }
+
+  /* ── Ingest panel ── */
+  .ingest-panel { display: flex; flex-direction: column; gap: 16px; }
+
+  textarea, input[type=text] {
+    width: 100%;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: .88rem;
+    padding: 12px 14px;
+    resize: vertical;
+    transition: border-color .2s;
+    outline: none;
+  }
+  textarea:focus, input[type=text]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(79,142,247,.12);
+  }
+  textarea { min-height: 130px; }
+
+  label { font-size: .8rem; color: var(--muted); display: block; margin-bottom: 6px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    padding: 10px 18px; border-radius: 10px;
+    font-size: .85rem; font-weight: 500;
+    cursor: pointer; border: none; transition: all .2s;
+    width: 100%;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #fff;
+  }
+  .btn-primary:hover { filter: brightness(1.15); transform: translateY(-1px); }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-ghost {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all .2s;
+    position: relative;
+  }
+  .drop-zone:hover, .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(79,142,247,.05);
+  }
+  .drop-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop-icon { font-size: 1.8rem; margin-bottom: 6px; }
+  .drop-text { font-size: .8rem; color: var(--muted); line-height: 1.5; }
+  .drop-text strong { color: var(--accent); }
+
+  /* Ingested sources list */
+  .sources-list { display: flex; flex-direction: column; gap: 6px; }
+  .source-chip {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 12px;
+    font-size: .78rem; color: var(--text);
+  }
+  .source-chip .ic { font-size: 1rem; }
+  .source-chip .chunks { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: .72rem; }
+
+  /* ── Q&A panel ── */
+  .qa-panel { display: flex; flex-direction: column; gap: 20px; }
+
+  .search-row { display: flex; gap: 10px; }
+  .search-row input { flex: 1; }
+  .search-row .btn { width: auto; padding: 10px 22px; }
+
+  /* Answer card */
+  .answer-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+    animation: fadeUp .35s ease;
+  }
+  @keyframes fadeUp { from { opacity:0; transform: translateY(12px); } to { opacity:1; transform: none; } }
+
+  .answer-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px;
+    background: rgba(79,142,247,.06);
+  }
+  .answer-header .icon { font-size: 1.1rem; }
+  .answer-header .label { font-size: .78rem; color: var(--accent); font-family: var(--mono); letter-spacing: .08em; }
+  .answer-header .src-tags { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .src-tag {
+    font-size: .68rem; font-family: var(--mono);
+    background: rgba(79,142,247,.15); color: var(--accent);
+    border: 1px solid rgba(79,142,247,.3);
+    padding: 2px 8px; border-radius: 10px;
+  }
+  .answer-body { padding: 18px; font-size: .9rem; line-height: 1.75; color: var(--text); }
+
+  /* Context chunks */
+  .ctx-title {
+    font-size: .7rem; font-family: var(--mono); color: var(--muted);
+    letter-spacing: .1em; text-transform: uppercase; margin-bottom: 10px;
+  }
+  .ctx-chunks { display: flex; flex-direction: column; gap: 10px; }
+  .ctx-chunk {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent2);
+    border-radius: 0 10px 10px 0;
+    padding: 12px 14px;
+    font-size: .8rem; line-height: 1.65; color: var(--muted);
+  }
+  .ctx-chunk-meta {
+    display: flex; gap: 10px; margin-bottom: 6px;
+    font-family: var(--mono); font-size: .7rem;
+  }
+  .ctx-chunk-meta .score { color: var(--green); }
+  .ctx-chunk-meta .source { color: var(--accent); }
+
+  /* Hero area (empty state) */
+  .hero {
+    text-align: center; padding: 60px 20px;
+    animation: fadeUp .5s ease;
+  }
+  .hero-title {
+    font-family: var(--serif); font-size: 2.2rem;
+    line-height: 1.2; margin-bottom: 12px;
+    background: linear-gradient(135deg, var(--text), var(--accent));
+    background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .hero-sub { font-size: .9rem; color: var(--muted); max-width: 380px; margin: 0 auto 32px; line-height: 1.65; }
+  .hero-steps { display: flex; flex-direction: column; gap: 12px; text-align: left; max-width: 340px; margin: 0 auto; }
+  .step {
+    display: flex; align-items: flex-start; gap: 12px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px;
+  }
+  .step-num {
+    width: 24px; height: 24px; min-width: 24px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center;
+    font-size: .72rem; font-weight: 600; color: #fff; font-family: var(--mono);
+  }
+  .step-text { font-size: .82rem; color: var(--muted); line-height: 1.5; }
+
+  /* Toast */
+  #toast {
+    position: fixed; bottom: 28px; right: 28px; z-index: 999;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 18px;
+    font-size: .82rem; display: flex; align-items: center; gap: 10px;
+    transform: translateY(80px); opacity: 0;
+    transition: all .3s cubic-bezier(.34,1.56,.64,1);
+    max-width: 320px;
+  }
+  #toast.show { transform: none; opacity: 1; }
+  #toast.success .ti { color: var(--green); }
+  #toast.error   .ti { color: #f87171; }
+
+  /* Loading spinner */
+  .spinner {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.2);
+    border-top-color: #fff;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .hidden { display: none !important; }
+
+  /* Stats bar */
+  .stats-bar {
+    display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  .stat {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px 14px;
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .stat-val { font-family: var(--mono); font-size: 1.1rem; color: var(--accent); }
+  .stat-label { font-size: .7rem; color: var(--muted); }
+
+  /* responsive */
+  @media (max-width: 780px) {
+    main { grid-template-columns: 1fr; }
+    header { padding: 16px 20px; }
+  }
+</style>
+</head>
+<body>
+<div class="blob blob-1"></div>
+<div class="blob blob-2"></div>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">nD</div>
+    <div>
+      <span class="logo-text">Endee RAG</span>
+      <span class="logo-tag">/ Document Q&A</span>
+    </div>
+  </div>
+  <div class="header-badge">
+    <div class="dot"></div>
+    ML Intern Project
+  </div>
+</header>
+
+<main>
+  <!-- LEFT: Ingest Panel -->
+  <aside>
+    <div class="panel ingest-panel">
+      <div class="panel-title">Knowledge Base</div>
+
+      <!-- Stats -->
+      <div class="stats-bar" id="statsBar">
+        <div class="stat"><span class="stat-val" id="statChunks">—</span><span class="stat-label">Chunks stored</span></div>
+        <div class="stat"><span class="stat-val" id="statSources">—</span><span class="stat-label">Sources</span></div>
+      </div>
+
+      <!-- Drop zone -->
+      <div>
+        <label>Upload a .txt or .md file</label>
+        <div class="drop-zone" id="dropZone">
+          <input type="file" id="fileInput" accept=".txt,.md" />
+          <div class="drop-icon">📄</div>
+          <div class="drop-text"><strong>Click or drag</strong> to upload<br>.txt or .md files</div>
+        </div>
+      </div>
+
+      <!-- Paste text -->
+      <div>
+        <label>Or paste text directly</label>
+        <input type="text" id="sourceLabel" placeholder="Source label (e.g. my_notes)" style="margin-bottom:8px" />
+        <textarea id="pasteText" placeholder="Paste your document content here…"></textarea>
+      </div>
+
+      <button class="btn btn-primary" onclick="ingestText()">
+        <span id="ingestBtnContent" style="display:flex;align-items:center;gap:8px">
+          <span>⚡</span> Ingest into Endee
+        </span>
+      </button>
+
+      <!-- Ingested sources -->
+      <div id="sourcesSection">
+        <div class="panel-title" style="margin-top:4px">Ingested Sources</div>
+        <div class="sources-list" id="sourcesList">
+          <div style="font-size:.78rem;color:var(--muted);text-align:center;padding:12px">
+            No sources ingested yet
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT: Q&A Panel -->
+  <section>
+    <div class="panel qa-panel">
+      <div class="panel-title">Ask Anything</div>
+
+      <div class="search-row">
+        <input type="text" id="queryInput" placeholder="Ask a question about your documents…"
+          onkeydown="if(event.key==='Enter') askQuestion()" />
+        <button class="btn btn-primary" onclick="askQuestion()" id="askBtn">
+          <span id="askBtnContent" style="display:flex;align-items:center;gap:8px">
+            <span>🔍</span> Ask
+          </span>
+        </button>
+      </div>
+
+      <!-- Empty state / Results -->
+      <div id="heroSection">
+        <div class="hero">
+          <div class="hero-title">RAG with Endee</div>
+          <div class="hero-sub">
+            Upload your documents, then ask natural-language questions.
+            Endee retrieves the most relevant chunks and grounds the answer.
+          </div>
+          <div class="hero-steps">
+            <div class="step">
+              <div class="step-num">1</div>
+              <div class="step-text">Upload or paste a document in the left panel</div>
+            </div>
+            <div class="step">
+              <div class="step-num">2</div>
+              <div class="step-text">Endee embeds & stores chunks in the vector index</div>
+            </div>
+            <div class="step">
+              <div class="step-num">3</div>
+              <div class="step-text">Ask a question — RAG retrieves context, AI answers</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="resultsSection" class="hidden">
+        <!-- Answer card -->
+        <div class="answer-card" id="answerCard">
+          <div class="answer-header">
+            <span class="icon">💡</span>
+            <span class="label">ANSWER</span>
+            <div class="src-tags" id="srcTags"></div>
+          </div>
+          <div class="answer-body" id="answerBody"></div>
+        </div>
+
+        <!-- Context chunks -->
+        <div>
+          <div class="ctx-title">Retrieved Context Chunks</div>
+          <div class="ctx-chunks" id="ctxChunks"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Toast -->
+<div id="toast"><span class="ti"></span><span id="toastMsg"></span></div>
+
+<script>
+// ── Config ──────────────────────────────────────────────────────────────────
+const API = (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+  ? 'http://localhost:8000'
+  : '';   // same-origin if deployed together
+
+// ── State ───────────────────────────────────────────────────────────────────
+const ingested = [];   // {source, chunks}
+
+// ── Toast ───────────────────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg, type = 'success') {
+  const el = document.getElementById('toast');
+  el.querySelector('.ti').textContent = type === 'success' ? '✓' : '✗';
+  document.getElementById('toastMsg').textContent = msg;
+  el.className = `show ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = '', 3200);
+}
+
+// ── Ingest text ──────────────────────────────────────────────────────────────
+async function ingestText() {
+  const text   = document.getElementById('pasteText').value.trim();
+  const source = document.getElementById('sourceLabel').value.trim() || 'manual';
+  if (!text) { toast('Please paste some text first.', 'error'); return; }
+
+  setLoading('ingestBtnContent', true);
+  try {
+    const r = await fetch(`${API}/ingest/text`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({text, source}),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    ingested.push({source: d.source, chunks: d.chunks_stored});
+    renderSources();
+    document.getElementById('pasteText').value = '';
+    document.getElementById('sourceLabel').value = '';
+    toast(`✓ ${d.chunks_stored} chunks ingested from "${d.source}"`);
+  } catch(e) {
+    toast('Ingest failed: ' + e.message, 'error');
+  } finally {
+    setLoading('ingestBtnContent', false, '⚡ Ingest into Endee');
+  }
+}
+
+// ── Ingest file ──────────────────────────────────────────────────────────────
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append('file', file);
+  setLoading('ingestBtnContent', true);
+  try {
+    const r = await fetch(`${API}/ingest/file`, {method:'POST', body: fd});
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    ingested.push({source: d.filename, chunks: d.chunks_stored});
+    renderSources();
+    toast(`✓ ${d.chunks_stored} chunks ingested from "${d.filename}"`);
+  } catch(e) {
+    toast('File ingest failed: ' + e.message, 'error');
+  } finally {
+    setLoading('ingestBtnContent', false, '⚡ Ingest into Endee');
+    e.target.value = '';
+  }
+});
+
+// drag-over highlight
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('drag-over'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('drag-over'));
+dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('drag-over'); });
+
+// ── Ask ──────────────────────────────────────────────────────────────────────
+async function askQuestion() {
+  const query = document.getElementById('queryInput').value.trim();
+  if (!query) { toast('Please enter a question.', 'error'); return; }
+
+  setLoading('askBtnContent', true);
+  document.getElementById('heroSection').classList.add('hidden');
+  document.getElementById('resultsSection').classList.add('hidden');
+
+  try {
+    const r = await fetch(`${API}/ask`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({query}),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    renderAnswer(d);
+    document.getElementById('resultsSection').classList.remove('hidden');
+  } catch(e) {
+    toast('Query failed: ' + e.message, 'error');
+    document.getElementById('heroSection').classList.remove('hidden');
+  } finally {
+    setLoading('askBtnContent', false, '🔍 Ask');
+  }
+}
+
+function renderAnswer(d) {
+  // Sources tags
+  const srcTags = document.getElementById('srcTags');
+  srcTags.innerHTML = d.sources.map(s =>
+    `<span class="src-tag">${s}</span>`
+  ).join('');
+
+  // Answer text
+  document.getElementById('answerBody').textContent = d.answer;
+
+  // Context chunks
+  const ctxEl = document.getElementById('ctxChunks');
+  ctxEl.innerHTML = d.contexts.map((c, i) => `
+    <div class="ctx-chunk">
+      <div class="ctx-chunk-meta">
+        <span class="score">score: ${c.score}</span>
+        <span class="source">${c.source} · chunk #${c.chunk_index}</span>
+      </div>
+      ${escHtml(c.text.slice(0, 320))}${c.text.length > 320 ? '…' : ''}
+    </div>
+  `).join('');
+}
+
+function renderSources() {
+  const el = document.getElementById('sourcesList');
+  if (!ingested.length) {
+    el.innerHTML = '<div style="font-size:.78rem;color:var(--muted);text-align:center;padding:12px">No sources ingested yet</div>';
+    document.getElementById('statChunks').textContent = '0';
+    document.getElementById('statSources').textContent = '0';
+    return;
+  }
+  const totalChunks = ingested.reduce((s,x) => s + x.chunks, 0);
+  document.getElementById('statChunks').textContent = totalChunks;
+  document.getElementById('statSources').textContent = ingested.length;
+  el.innerHTML = ingested.map(s => `
+    <div class="source-chip">
+      <span class="ic">📄</span>
+      <span>${escHtml(s.source)}</span>
+      <span class="chunks">${s.chunks} chunks</span>
+    </div>
+  `).join('');
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function setLoading(btnId, loading, label='') {
+  const el = document.getElementById(btnId);
+  if (loading) {
+    el.innerHTML = '<div class="spinner"></div>';
+  } else {
+    el.innerHTML = label;
+  }
+}
+
+// ── Keyboard shortcut ────────────────────────────────────────────────────────
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    e.preventDefault();
+    document.getElementById('queryInput').focus();
+  }
+});
+</script>
+</body>
+</html>
